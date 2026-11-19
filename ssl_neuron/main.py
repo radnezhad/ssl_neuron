@@ -1,3 +1,7 @@
+import os
+import random
+import numpy as np
+import torch
 import json
 import argparse
 import wandb
@@ -10,6 +14,9 @@ parser.add_argument('--config', help='Path to config file.', type=str, default='
 parser.add_argument('--wandb_entity', help='W&B team or user.', type=str, default='ecker-lab')
 parser.add_argument('--wandb_project', help='W&B project name.', type=str, default='graphdino')
 parser.add_argument('--run_name', help='W&B run name.', type=str, default=None)
+parser.add_argument('--seed', help='Random seed (overrides config).', type=int, default=None)
+parser.add_argument('--ckpt_dir', help='Checkpoint folder (overrides config).', type=str, default=None)
+
 
 
 def main(args):

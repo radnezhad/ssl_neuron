@@ -23,6 +23,21 @@ def main(args):
     # load config
     config = json.load(open(args.config))
 
+    # seed: command line overrides config; saved in config so W&B records it
+    if args.seed is not None:
+        config['trainer']['seed'] = args.seed
+    seed = config['trainer']['seed']
+    if seed is not None:
+        random.seed(seed)
+        np.random.seed(seed)
+        torch.manual_seed(seed)  # all randomness in this code comes from torch (also seeds GPU and DataLoader workers)
+
+    # checkpoint folder: command line overrides config; created if missing
+    if args.ckpt_dir is not None:
+        config['trainer']['ckpt_dir'] = args.ckpt_dir
+    os.makedirs(config['trainer']['ckpt_dir'], exist_ok=True)
+
+
     # start W&B run (set WANDB_MODE=offline or disabled to skip uploading)
     wandb.init(entity=args.wandb_entity, project=args.wandb_project,
                name=args.run_name, config=config)

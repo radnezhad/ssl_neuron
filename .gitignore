@@ -5,3 +5,6 @@
 
 ssl_neuron/data/skeletons/
 ssl_neuron/data/cell_types/
+# local runs
+wandb/
+

@@ -1,6 +1,7 @@
 import os
 import torch
 import torch.optim as optim
+import wandb
 from ssl_neuron.utils import AverageMeter, compute_eig_lapl_torch_batch
 
 class Trainer(object):
@@ -77,6 +78,10 @@ class Trainer(object):
             losses.update(loss.detach(), n)
             self.curr_iter += 1
 
+            if self.curr_iter % 50 == 0:
+                wandb.log({'train/loss': loss.item(), 'train/lr': float(self.lr)}, step=self.curr_iter)
+
+        wandb.log({'train/epoch_loss': float(losses.avg), 'epoch': epoch}, step=self.curr_iter)
         print('Epoch {} | Loss {:.4f}'.format(epoch, losses.avg))
 
 

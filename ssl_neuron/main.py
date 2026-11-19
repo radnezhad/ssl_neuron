@@ -1,16 +1,24 @@
 import json
 import argparse
+import wandb
 from ssl_neuron.train import Trainer
 from ssl_neuron.graphdino import create_model
 from ssl_neuron.datasets import build_dataloader
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--config', help='Path to config file.', type=str, default='./configs/config.json')
+parser.add_argument('--wandb_entity', help='W&B team or user.', type=str, default='ecker-lab')
+parser.add_argument('--wandb_project', help='W&B project name.', type=str, default='graphdino')
+parser.add_argument('--run_name', help='W&B run name.', type=str, default=None)
 
 
 def main(args):
     # load config
     config = json.load(open(args.config))
+
+    # start W&B run (set WANDB_MODE=offline or disabled to skip uploading)
+    wandb.init(entity=args.wandb_entity, project=args.wandb_project,
+               name=args.run_name, config=config)
     
     # load data
     print('Loading dataset: {}'.format(config['data']['class']))
@@ -22,6 +30,7 @@ def main(args):
 
     print('Start training.')
     trainer.train()
+    wandb.finish()
     print('Done.')
 
 

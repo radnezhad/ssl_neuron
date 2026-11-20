@@ -30,8 +30,8 @@ def main(args):
     if seed is not None:
         random.seed(seed)
         np.random.seed(seed)
-        torch.manual_seed(seed)  # all randomness in this code comes from torch (also seeds GPU and DataLoader workers)
-
+        torch.manual_seed(seed)  # seeds CPU + GPU; DataLoader + numpy seeds (the y-rotation uses numpy via scipy)
+        
     # checkpoint folder: command line overrides config; created if missing
     if args.ckpt_dir is not None:
         config['trainer']['ckpt_dir'] = args.ckpt_dir

@@ -51,6 +51,8 @@ class Trainer(object):
             
             epoch += 1
 
+        #save the final model
+        self._save_checkpoint('final_epoch')
 
     def _train_epoch(self, epoch):
         self.model.train()

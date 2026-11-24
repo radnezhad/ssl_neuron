@@ -1,0 +1,37 @@
+{
+    "model": {
+        "num_classes": 5000,
+        "dim": 32,
+        "depth": 7,
+        "n_head": 4,
+        "pos_dim": 32,
+        "move_avg": 0.999,
+        "center_avg": 0.9,
+        "teacher_temp": 0.06
+    },
+    "data": {
+        "class": "allen",
+        "path": "data/",
+        "features_file": "wo_axon_norm_features.npy",
+        "neighbors_file": "wo_axon_neighbors.pkl",
+        "center_soma": true,
+        "n_nodes": 200,
+        "feat_dim": 3,
+        "batch_size": 128,
+        "num_workers": 6,
+        "jitter_var": 1,
+        "translate_var": 1,
+        "rotation_axis": "y",
+        "n_drop_branch": 5
+    },
+    "optimizer": {
+        "lr": 0.001,
+        "max_iter": 50000,
+        "exp_decay": 0.5
+    },
+    "trainer": {
+        "ckpt_dir": "ssl_neuron/ckpts/",
+        "save_ckpt_every": 20,
+        "seed": null
+    }
+}

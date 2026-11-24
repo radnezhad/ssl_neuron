@@ -1,6 +1,7 @@
 import torch
 import pickle
 import numpy as np
+import copy as copy
 from tqdm import tqdm
 from pathlib import Path
 from torch.multiprocessing import Manager
@@ -27,6 +28,9 @@ class GraphDataset(Dataset):
         self.features_file = config['data'].get('features_file', 'features.npy')
         self.neighbors_file = config['data'].get('neighbors_file', 'neighbors.pkl')
 
+        # Center Soma to (0,0,0) in memory, the data does not change
+        self.center_soma = config['data'].get('center_soma', False)
+
         # Augmentation parameters.
         self.jitter_var = config['data']['jitter_var']
         self.rotation_axis = config['data']['rotation_axis']
@@ -50,6 +54,10 @@ class GraphDataset(Dataset):
                 neighbors = pickle.load(f)
 
             assert len(features) == len(neighbors)
+
+            # Centering
+            if self.center_soma:
+                features[:, :3] = (features[:, :3] - features[soma_id, :3]).copy()
 
             if len(features) >= self.n_nodes or self.inference:
                 

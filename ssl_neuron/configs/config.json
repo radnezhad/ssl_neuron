@@ -12,7 +12,7 @@
     "data": {
         "class": "allen",
         "path": "data/",
-        "features_file": "wo_axon_features.npy",
+        "features_file": "wo_axon_norm_features.npy",
         "neighbors_file": "wo_axon_neighbors.pkl",
         "n_nodes": 200,
         "feat_dim": 3,

@@ -23,6 +23,10 @@ class GraphDataset(Dataset):
         self.inference = inference
         data_path = config['data']['path']
 
+        # which file version to read 
+        self.features_file = config['data'].get('features_file', 'features.npy')
+        self.neighbors_file = config['data'].get('neighbors_file', 'neighbors.pkl')
+
         # Augmentation parameters.
         self.jitter_var = config['data']['jitter_var']
         self.rotation_axis = config['data']['rotation_axis']
@@ -41,8 +45,8 @@ class GraphDataset(Dataset):
             # Adapt for datasets where this is not true.
             soma_id = 0
 
-            features = np.load(Path(data_path, 'skeletons', str(cell_id), 'features.npy'))
-            with open(Path(data_path, 'skeletons', str(cell_id), 'neighbors.pkl'), 'rb') as f:
+            features = np.load(Path(data_path, 'skeletons', str(cell_id), self.features_file))
+            with open(Path(data_path, 'skeletons', str(cell_id), self.neighbors_file), 'rb') as f:
                 neighbors = pickle.load(f)
 
             assert len(features) == len(neighbors)

@@ -80,7 +80,8 @@ def subsample_graph(neighbors=None, not_deleted=None, keep_nodes=200, protected=
 
 
 def rotate_graph(pos_matrix, axis=None):
-    ''' Randomly rotate graph in xyz-direction.
+    ''' Randomly rotate graph around the given axis, by an angle drawn
+    uniformly from [0, 360) degrees.
 
     Args:
         pos_matrix: Matrix with xyz-node positions (N x 3).
@@ -90,29 +91,8 @@ def rotate_graph(pos_matrix, axis=None):
     if axis is None:
         return pos_matrix
 
-    rotation_matrix = R.random().as_matrix()
-    
-    if axis == 'x':
-        rotation_matrix[0, 1] = 0
-        rotation_matrix[0, 2] = 0
-        rotation_matrix[0, 0] = 1
-        rotation_matrix[1, 0] = 0
-        rotation_matrix[2, 0] = 0
-    elif axis == 'y':
-        rotation_matrix[0, 1] = 0
-        rotation_matrix[1, 0] = 0
-        rotation_matrix[1, 1] = 1
-        rotation_matrix[1, 2] = 0
-        rotation_matrix[2, 1] = 0
-    elif axis == 'z':
-        rotation_matrix[0, 2] = 0
-        rotation_matrix[1, 2] = 0
-        rotation_matrix[2, 2] = 1
-        rotation_matrix[2, 0] = 0
-        rotation_matrix[2, 1] = 0
-
-    rot_pos_matrix = pos_matrix @ rotation_matrix
-    return rot_pos_matrix
+    angle = np.random.uniform(0, 360)
+    return R.from_euler(axis, angle, degrees=True).apply(pos_matrix)
 
 
 def jitter_node_pos(node_positions, scale=1):

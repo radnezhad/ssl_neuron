@@ -59,7 +59,8 @@ class Trainer(object):
         self.model.train()
         losses = AverageMeter()
         for i, data in enumerate(self.train_loader, 0):
-            f1, f2, a1, a2 = [x.float().to(self.device, non_blocking=True) for x in data]
+            f1, f2, a1, a2 = [x.float().to(self.device, non_blocking=True) for x in data[:4]]
+            masks = [m.to(self.device, non_blocking=True) for m in data[4:]]  # iBOT masks, if the dataset makes them
             n = a1.shape[0]
 
             # compute positional encoding
@@ -69,7 +70,7 @@ class Trainer(object):
             self.lr = self.set_lr()
             self.optimizer.zero_grad(set_to_none=True)
             
-            loss = self.model(f1, f2, a1, a2, l1, l2)
+            loss = self.model(f1, f2, a1, a2, l1, l2, *masks)
 
             # optimize 
             loss.sum().backward()

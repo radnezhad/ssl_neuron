@@ -121,7 +121,8 @@ class GraphTransformer(nn.Module):
                  num_classes: int = 1000,
                  pos_dim: int = 32,
                  proj_dim: int = 128,
-                 use_exp: bool = True) -> nn.Module:
+                 use_exp: bool = True,
+                 ibot_prototypes: int = 0) -> nn.Module:
         super().__init__()
 
         self.cls_token = nn.Parameter(torch.randn(1, 1, dim))
@@ -155,11 +156,33 @@ class GraphTransformer(nn.Module):
             nn.Linear(dim * 2, dim)
         )
 
-    def forward(self, node_feat, adj, lapl):
+        # iBOT (only if ibot_prototypes > 0, so models without it keep exactly the original parameters):
+        # a learned token that replaces the input of masked nodes, and a node head of its own (own LayerNorm and
+        # projector, as DINOv2's separate iBOT head) that maps node tokens to ibot_prototypes prototypes.
+        if ibot_prototypes > 0:
+            self.mask_token = nn.Parameter(torch.zeros(1, 1, dim))
+            self.node_head = nn.Sequential(
+                nn.LayerNorm(dim),
+                nn.Linear(dim, proj_dim),
+                nn.GELU(),
+                nn.Linear(proj_dim, proj_dim),
+                nn.GELU(),
+                nn.Linear(proj_dim, proj_dim),
+                nn.GELU(),
+                nn.LayerNorm(proj_dim),
+                nn.Linear(proj_dim, ibot_prototypes)
+            )
+
+    def forward(self, node_feat, adj, lapl, mask=None, return_nodes=False):
         B, N, _ = node_feat.shape
 
         # Compute initial node embedding.
         x = self.to_node_embedding(node_feat)
+
+        # iBOT: masked nodes get the mask token instead of the embedding of their position. Their edges and
+        # Laplacian encoding stay, so the model still knows where in the tree the hidden part is.
+        if mask is not None:
+            x = torch.where(mask[..., None], self.mask_token.to(x.dtype), x)
 
         # Compute positional encoding
         pos_embedding_token = self.to_pos_embedding(lapl)
@@ -180,9 +203,12 @@ class GraphTransformer(nn.Module):
         x += pos_embedding
         for block in self.blocks:
             x = block(x, adj_cls)
+        nodes = x[:, 1:]
         x = x[:, 0]
         x = self.mlp_head(x)
 
+        if return_nodes:
+            return x, self.projector(x), nodes
         return x, self.projector(x)
 
 
@@ -242,6 +268,7 @@ class GraphDINO(nn.Module):
         moving_average_decay: float = 0.999,
         center_moving_average_decay: float = 0.9,
         koleo_weight: float = 0.,
+        ibot_weight: float = 0.,
     ):
         super().__init__()
 
@@ -266,6 +293,13 @@ class GraphDINO(nn.Module):
         # KoLeo regularizer on the student's graph embeddings (DINOv2: weight 0.1). Off if 0.
         self.koleo_weight = koleo_weight
 
+        # iBOT masked-node loss (DINOv2: weight 1.0). Off if 0. Its node logits get their own center.
+        self.ibot_weight = ibot_weight
+        if ibot_weight > 0:
+            n_prototypes = transformer.node_head[-1].out_features
+            self.register_buffer('teacher_node_centers', torch.zeros(1, n_prototypes))
+            self.register_buffer('previous_node_centers', torch.zeros(1, n_prototypes))
+
         # Loss terms of the last step, for logging (empty unless an extra loss is on).
         self.last_losses = {}
 
@@ -276,13 +310,29 @@ class GraphDINO(nn.Module):
         loss = - (teacher_probs * torch.log(student_probs + eps)).sum(dim = -1).mean()
         return loss
 
+    def compute_ibot_loss(self, teacher_logits, student_logits, mask):
+        """ iBOT: cross-entropy between the teacher's and the student's prototype distributions of the masked nodes.
+
+        As in DINOv2: the masked nodes of a cell are averaged, so each masked cell counts equally, and the sum is
+        divided by all cells (cells without a mask count as 0).
+        """
+        teacher_probs = ((teacher_logits.detach() - self.teacher_node_centers) / self.teacher_temp).softmax(dim=-1)
+        student_log_probs = (student_logits / self.student_temp).log_softmax(dim=-1)
+        loss_per_node = -(teacher_probs * student_log_probs).sum(dim=-1)
+        masked_in_cell = mask.sum(dim=1, keepdim=True).expand_as(mask)[mask]
+        return (loss_per_node / masked_in_cell).sum() / mask.shape[0]
+
     def update_moving_average(self, decay=None):
         update_moving_average(self.teacher_ema_updater, self.teacher_encoder, self.student_encoder, decay=decay)
 
         new_teacher_centers = self.teacher_centering_ema_updater.update_average(self.teacher_centers, self.previous_centers)
         self.teacher_centers.copy_(new_teacher_centers)
 
-    def forward(self, node_feat1, node_feat2, adj1, adj2, lapl1, lapl2):
+        if self.ibot_weight > 0:
+            self.teacher_node_centers.copy_(self.teacher_centering_ema_updater.update_average(
+                self.teacher_node_centers, self.previous_node_centers))
+
+    def forward(self, node_feat1, node_feat2, adj1, adj2, lapl1, lapl2, mask1=None, mask2=None):
         batch_size = node_feat1.shape[0]
 
         # Concatenate the two views to compute embeddings as one batch.
@@ -290,11 +340,20 @@ class GraphDINO(nn.Module):
         adj = torch.cat([adj1, adj2], dim=0)
         lapl = torch.cat([lapl1, lapl2], dim=0)
 
-        student_z, student_proj = self.student_encoder(node_feat, adj, lapl)
+        # iBOT: the student sees the masked views (also for the DINO loss, as in DINOv2), the teacher the full ones.
+        use_ibot = self.ibot_weight > 0 and mask1 is not None
+        if use_ibot:
+            mask = torch.cat([mask1, mask2], dim=0).bool()
+            student_z, student_proj, student_nodes = self.student_encoder(node_feat, adj, lapl, mask=mask, return_nodes=True)
+        else:
+            student_z, student_proj = self.student_encoder(node_feat, adj, lapl)
         student_proj1, student_proj2 = torch.split(student_proj, batch_size, dim=0)
 
         with torch.no_grad():
-            _, teacher_proj = self.teacher_encoder(node_feat, adj, lapl)
+            if use_ibot:
+                _, teacher_proj, teacher_nodes = self.teacher_encoder(node_feat, adj, lapl, return_nodes=True)
+            else:
+                _, teacher_proj = self.teacher_encoder(node_feat, adj, lapl)
             teacher_proj1, teacher_proj2 = torch.split(teacher_proj, batch_size, dim=0)
 
         teacher_logits_avg = teacher_proj.mean(dim = 0)
@@ -311,12 +370,26 @@ class GraphDINO(nn.Module):
             loss = loss + self.koleo_weight * koleo
             losses['koleo'] = koleo.detach()
 
+        if use_ibot and mask.any():
+            # Node head on the masked nodes only: the student's (masked input) vs the teacher's (full input).
+            student_node_logits = self.student_encoder.node_head(student_nodes[mask])
+            with torch.no_grad():
+                teacher_node_logits = self.teacher_encoder.node_head(teacher_nodes[mask])
+            self.previous_node_centers.copy_(teacher_node_logits.mean(dim=0, keepdim=True))
+            ibot = self.compute_ibot_loss(teacher_node_logits, student_node_logits, mask)
+            loss = loss + self.ibot_weight * ibot
+            losses['ibot'] = ibot.detach()
+            losses['masked_fraction'] = mask.float().mean()
+
         self.last_losses = losses if len(losses) > 1 else {}
         return loss
 
 
 def create_model(config):
     num_classes = config['model']['num_classes']
+
+    ibot_weight = config['model'].get('ibot_weight', 0.)
+    ibot_prototypes = config['model'].get('ibot_num_prototypes', 1024) if ibot_weight > 0 else 0
 
     # Create encoder.
     transformer = GraphTransformer(n_nodes=config['data']['n_nodes'],
@@ -325,7 +398,8 @@ def create_model(config):
                  num_heads=config['model']['n_head'],
                  feat_dim=config['data']['feat_dim'],
                  pos_dim=config['model']['pos_dim'],
-                 num_classes=num_classes)
+                 num_classes=num_classes,
+                 ibot_prototypes=ibot_prototypes)
 
     # Create GraphDINO.
     model = GraphDINO(transformer,
@@ -333,7 +407,8 @@ def create_model(config):
                  moving_average_decay=config['model']['move_avg'],
                  center_moving_average_decay=config['model']['center_avg'],
                  teacher_temp=config['model']['teacher_temp'],
-                 koleo_weight=config['model'].get('koleo_weight', 0.)
+                 koleo_weight=config['model'].get('koleo_weight', 0.),
+                 ibot_weight=ibot_weight
                 )
     
     return model

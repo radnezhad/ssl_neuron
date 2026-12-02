@@ -20,6 +20,7 @@
         "batch_size": 128,
         "num_workers": 6,
         "jitter_var": 1,
+        "keep_topology": true,
         "translate_var": 1,
         "rotation_axis": "y",
         "n_drop_branch": 5

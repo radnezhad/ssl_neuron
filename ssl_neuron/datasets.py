@@ -38,6 +38,9 @@ class GraphDataset(Dataset):
         self.translate_var = config['data']['translate_var']
         self.n_nodes = config['data']['n_nodes']
 
+        # Subsampling that keeps every leaf and branching point (only nodes with 2 neighbors are removed).
+        self.keep_topology = config['data'].get('keep_topology', False)
+
         # Load cell ids.
         cell_ids = list(np.load(Path(data_path, f'{mode}_ids.npy')))
 
@@ -65,7 +68,8 @@ class GraphDataset(Dataset):
                 neighbors, not_deleted = subsample_graph(neighbors=neighbors, 
                                                          not_deleted=set(range(len(neighbors))), 
                                                          keep_nodes=1000, 
-                                                         protected=[soma_id])
+                                                         protected=[soma_id],
+                                                         keep_topology=self.keep_topology)
                 # Remap neighbor indices to 0..999.
                 neighbors, subsampled2new = remap_neighbors(neighbors)
                 soma_id = subsampled2new[soma_id]
@@ -115,7 +119,8 @@ class GraphDataset(Dataset):
         not_deleted = self._delete_subbranch(neighbors2, soma_id, distances, leaf_branch_nodes)
 
         # Subsample graphs to fixed number of nodes.
-        neighbors2, not_deleted = subsample_graph(neighbors=neighbors2, not_deleted=not_deleted, keep_nodes=self.n_nodes, protected=soma_id)
+        neighbors2, not_deleted = subsample_graph(neighbors=neighbors2, not_deleted=not_deleted, keep_nodes=self.n_nodes, protected=soma_id,
+                                                  keep_topology=self.keep_topology)
 
         # Compute new adjacency matrix.
         adj_matrix = neighbors_to_adjacency_torch(neighbors2, not_deleted)

@@ -24,7 +24,7 @@ class AverageMeter(object):
         self.avg = self.sum / self.count
         
         
-def subsample_graph(neighbors=None, not_deleted=None, keep_nodes=200, protected=[0]):
+def subsample_graph(neighbors=None, not_deleted=None, keep_nodes=200, protected=[0], keep_topology=False):
     """ 
     Subsample graph.
 
@@ -33,6 +33,9 @@ def subsample_graph(neighbors=None, not_deleted=None, keep_nodes=200, protected=
         not_deleted: list of nodes, who did not get deleted in previous processing steps
         keep_nodes: number of nodes to keep in graph
         protected: nodes to be excluded from subsampling
+        keep_topology: if True, only remove nodes with exactly 2 neighbors, so every leaf and
+            branching point is kept and the tree keeps its branching structure. If there are
+            too few such nodes to reach keep_nodes, the default rule is used instead.
     """
     if neighbors is not None:
         k_nodes = len(neighbors)
@@ -41,6 +44,22 @@ def subsample_graph(neighbors=None, not_deleted=None, keep_nodes=200, protected=
 
     # protect soma node from being removed
     protected = set(protected)
+
+    # Which nodes may be removed. Default: any node with fewer than 3 neighbors, leaves included, so
+    # whole terminal branches (and then their branching points) can disappear. keep_topology: only
+    # nodes with exactly 2 neighbors; in a tree, removing one never changes another node's number of
+    # neighbors, so every leaf and branching point survives.
+    def default_rule(n):
+        return n < 3
+
+    def topology_rule(n):
+        return n == 2
+
+    is_removable = default_rule
+    if keep_topology:
+        n_removable = sum(1 for i in not_deleted if i not in protected and len(neighbors[i]) == 2)
+        if n_removable >= k_nodes - keep_nodes:  # else: more leaves + branching points than keep_nodes
+            is_removable = topology_rule
 
     # indices as set in random order
     perm = torch.randperm(k_nodes).tolist()
@@ -53,12 +72,15 @@ def subsample_graph(neighbors=None, not_deleted=None, keep_nodes=200, protected=
             if len(all_indices) == 0:
                 assert len(not_deleted) > keep_nodes, len(not_deleted)
                 remaining = list(not_deleted - deleted)
+                if is_removable is topology_rule and not any(
+                        topology_rule(len(neighbors[i])) and i not in protected for i in remaining):
+                    is_removable = default_rule  # nothing removable left (only possible if the graph has cycles)
                 perm = torch.randperm(len(remaining)).tolist()
                 all_indices = np.array(remaining)[perm].tolist()
 
             idx = all_indices.pop()
 
-            if idx not in deleted and len(neighbors[idx]) < 3 and idx not in protected:
+            if idx not in deleted and is_removable(len(neighbors[idx])) and idx not in protected:
                 break
 
         if len(neighbors[idx]) == 2:

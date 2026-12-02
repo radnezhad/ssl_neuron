@@ -41,6 +41,7 @@ class Trainer(object):
     def train(self):     
         self.curr_iter = 0
         epoch = 0
+        self._save_checkpoint('init') # untrained weights, baseline for probe
         while self.curr_iter < self.max_iter:
             # Run one epoch.
             self._train_epoch(epoch)

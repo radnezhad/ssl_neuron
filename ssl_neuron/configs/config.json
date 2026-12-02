@@ -11,7 +11,7 @@
     },
     "data": {
         "class": "allen",
-        "path": "data/",
+        "path": "/user/m.radnezhad/u35332/graphdino_data/v7/",
         "features_file": "wo_axon_norm_features.npy",
         "neighbors_file": "wo_axon_neighbors.pkl",
         "center_soma": true,
@@ -30,8 +30,8 @@
         "exp_decay": 0.5
     },
     "trainer": {
-        "ckpt_dir": "ssl_neuron/ckpts/",
-        "save_ckpt_every": 50,
+        "ckpt_dir": "/user/m.radnezhad/u35332/graphdino_runs/corrected/ckpts/",
+        "save_ckpt_every": 20,
         "seed": null
     }
 }

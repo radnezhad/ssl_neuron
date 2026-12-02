@@ -4,6 +4,7 @@
 import copy
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from typing import Any
 
 
@@ -216,6 +217,21 @@ def update_moving_average(ema_updater, teacher_model, student_model, decay=None)
         teacher_params.data = ema_updater.update_average(teacher_weights, weight_update, decay=decay)
 
 
+def koleo_loss(x, eps=1e-8):
+    """ KoLeo regularizer (Sablayrolles et al. 2019; DINOv2, loss/koleo_loss.py).
+
+    Minus the mean log distance of every L2-normalized embedding to its nearest neighbour in the batch,
+    so it pushes embeddings apart and spreads them evenly over the sphere.
+    """
+    x = F.normalize(x.float(), p=2, dim=-1, eps=eps)
+    with torch.no_grad():
+        dots = x @ x.t()
+        dots.fill_diagonal_(-1.)  # a point is not its own neighbour
+        nearest = dots.argmax(dim=1)
+    distances = F.pairwise_distance(x, x[nearest], p=2, eps=eps)
+    return -torch.log(distances + eps).mean()
+
+
 class GraphDINO(nn.Module):
     def __init__(
         self,
@@ -225,6 +241,7 @@ class GraphDINO(nn.Module):
         teacher_temp: float = 0.06,
         moving_average_decay: float = 0.999,
         center_moving_average_decay: float = 0.9,
+        koleo_weight: float = 0.,
     ):
         super().__init__()
 
@@ -245,6 +262,12 @@ class GraphDINO(nn.Module):
 
         self.student_temp = student_temp
         self.teacher_temp = teacher_temp
+
+        # KoLeo regularizer on the student's graph embeddings (DINOv2: weight 0.1). Off if 0.
+        self.koleo_weight = koleo_weight
+
+        # Loss terms of the last step, for logging (empty unless an extra loss is on).
+        self.last_losses = {}
 
     def compute_loss(self, teacher_logits, student_logits, eps = 1e-20):
         teacher_logits = teacher_logits.detach()
@@ -267,7 +290,7 @@ class GraphDINO(nn.Module):
         adj = torch.cat([adj1, adj2], dim=0)
         lapl = torch.cat([lapl1, lapl2], dim=0)
 
-        _, student_proj = self.student_encoder(node_feat, adj, lapl)
+        student_z, student_proj = self.student_encoder(node_feat, adj, lapl)
         student_proj1, student_proj2 = torch.split(student_proj, batch_size, dim=0)
 
         with torch.no_grad():
@@ -280,7 +303,15 @@ class GraphDINO(nn.Module):
         loss1 = self.compute_loss(teacher_proj1, student_proj2)
         loss2 = self.compute_loss(teacher_proj2, student_proj1)
         loss = (loss1 + loss2) / 2
+        losses = {'dino': loss.detach()}
 
+        if self.koleo_weight > 0:
+            # On z, the 32-d embedding we evaluate; per view, summed over the two views (DINOv2: per global crop).
+            koleo = koleo_loss(student_z[:batch_size]) + koleo_loss(student_z[batch_size:])
+            loss = loss + self.koleo_weight * koleo
+            losses['koleo'] = koleo.detach()
+
+        self.last_losses = losses if len(losses) > 1 else {}
         return loss
 
 
@@ -301,7 +332,8 @@ def create_model(config):
                  num_classes=num_classes, 
                  moving_average_decay=config['model']['move_avg'],
                  center_moving_average_decay=config['model']['center_avg'],
-                 teacher_temp=config['model']['teacher_temp']
+                 teacher_temp=config['model']['teacher_temp'],
+                 koleo_weight=config['model'].get('koleo_weight', 0.)
                 )
     
     return model

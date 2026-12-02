@@ -82,7 +82,9 @@ class Trainer(object):
             self.curr_iter += 1
 
             if self.curr_iter % 50 == 0:
-                wandb.log({'train/loss': loss.item(), 'train/lr': float(self.lr)}, step=self.curr_iter)
+                # the separate loss terms (dino, koleo, ...) when an extra loss is on
+                terms = {f'train/{k}': float(v) for k, v in getattr(self.model, 'last_losses', {}).items()}
+                wandb.log({'train/loss': loss.item(), 'train/lr': float(self.lr), **terms}, step=self.curr_iter)
 
         wandb.log({'train/epoch_loss': float(losses.avg), 'epoch': epoch}, step=self.curr_iter)
         print('Epoch {} | Loss {:.4f}'.format(epoch, losses.avg))
